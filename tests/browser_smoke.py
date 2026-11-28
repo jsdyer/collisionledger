@@ -47,9 +47,12 @@ def main():
 def exercise(page, url):
     assert page.get_by_role("heading", name="Road casualties across Canada").is_visible()
     page.get_by_label("Province or territory").select_option(value="new-brunswick")
-    page.get_by_label("Year", exact=True).select_option(value="2024")
-    assert "11.3" == page.locator("#amount").inner_text()
-    assert "estimated" in page.locator("#qualifier").inner_text()
+    reports = json.loads(page.locator("#reports").text_content())
+    edition = reports[-1]
+    page.get_by_label("Year", exact=True).select_option(value=edition["year"])
+    amount = edition["rates"]["New Brunswick"][0]
+    assert page.locator("#amount").inner_text() == ("Unavailable" if amount is None else f"{amount:,.1f}")
+    assert page.locator("#qualifier").inner_text() == edition["notes"].get("New Brunswick", "")
     page.get_by_label("Compare by").select_option(value="injuries-distance")
     assert page.locator("#national").is_visible()
     assert page.locator("#unit").inner_text() == "Injuries per billion vehicle-kilometres"
