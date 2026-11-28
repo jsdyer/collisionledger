@@ -1,16 +1,52 @@
 {
-  "id": "coolcode-tool-template",
-  "title": "CoolCode Tool Starter",
-  "description": "A browser-only example that trims lines and removes exact duplicates.",
-  "category": "security",
-  "tags": ["text", "lines", "duplicates"],
-  "icon": "scan-search",
-  "url": "/coolcode-tool-template/",
-  "source": "https://github.com/jsdyer/coolcode-tool-template",
+  "id": "collisionledger",
+  "title": "Collision Ledger",
+  "description": "Compare road collision fatality and injury rates in Canadian provinces and territories by year, population, distance driven or licensed drivers.",
+  "category": "explorers",
+  "tags": [
+    "Canada",
+    "road safety",
+    "injuries",
+    "provinces",
+    "Transport Canada"
+  ],
+  "icon": "signpost-big",
+  "url": "/collisionledger/",
+  "source": "https://github.com/jsdyer/collisionledger",
   "hosting": "project",
   "access": "browser",
   "data_info": {
-    "mode": "local",
-    "detail": "The browser reads the text you paste and compares its lines."
+    "mode": "snapshot",
+    "detail": "Transport Canada publishes annual road casualty rates using three different denominators.",
+    "cadence": "Monthly",
+    "probes": [
+      {
+        "label": "Data retrieved",
+        "url": "https://coolcode.ca/collisionledger/data/edition.json",
+        "path": [
+          "retrieved"
+        ],
+        "count_at": {
+          "path": [
+            "count"
+          ],
+          "unit": "jurisdiction-years"
+        }
+      },
+      {
+        "label": "Coverage",
+        "url": "https://coolcode.ca/collisionledger/data/edition.json",
+        "path": [
+          "start"
+        ],
+        "end_path": [
+          "end"
+        ]
+      }
+    ]
+  },
+  "result_directory": {
+    "path": "places/",
+    "title": "Road casualty rates by province and territory"
   }
 }

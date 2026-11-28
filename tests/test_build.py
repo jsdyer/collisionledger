@@ -1,116 +1,45 @@
 import json
 from pathlib import Path
-import re
-import shutil
 import sys
-import tempfile
 import unittest
+from xml.etree import ElementTree as ET
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from build import ROOT, build, metadata
+from build import ROOT, build
+from refresh import discover, parse_release, PLACES
 
 
-class BuildTests(unittest.TestCase):
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
-        shutil.copytree(ROOT / "web", self.root / "web")
-        shutil.copyfile(ROOT / "tool.json", self.root / "tool.json")
-        shutil.copyfile(ROOT / "README.md", self.root / "README.md")
+class DataTests(unittest.TestCase):
+    def test_discover_and_reject_different_host(self):
+        name = "Canadian Motor Vehicle Traffic Collision Statistics: 2032"
+        self.assertEqual(discover(f'<a href="/reports/2032">{name}</a>')["2032"], "https://tc.canada.ca/reports/2032")
+        with self.assertRaises(ValueError):
+            discover(f'<a href="https://example.org/">{name}</a>')
 
-    def edit(self, **changes):
-        tool = json.loads((self.root / "tool.json").read_text())
-        tool.update(changes)
-        (self.root / "tool.json").write_text(json.dumps(tool))
+    def test_parse_checks_denominators_and_handles_missing_rates(self):
+        codes = list(PLACES)
+        rows = ''.join(f'<tr><td>{p}</td>' + '<td>2.0</td>' * 5 + '<td>..</td></tr>' for p in codes)
+        header = ''.join(f'<th colspan="2">{s}</th>' for s in ("Per 100,000 population", "Per billion vehicle-kilometres", "Per 100,000 licensed drivers"))
+        pair = '<th>Fatalities</th><th>Injuries</th>' * 3
+        counts = '<table><caption>Collisions and casualties: 2000–2032</caption><thead><tr>' + ''.join(
+            f'<th>{s}</th>' for s in ['Year','Fatal collisions','Injury collisions','Fatalities','Serious injuries','Total injuries']
+        ) + '</tr></thead><tr><td>2032</td><td>5</td><td>10</td><td>8</td><td>15</td><td>24</td></tr></table>'
+        doc = (f'<html><table><caption>Casualty rates: 2032</caption><thead><tr><th></th>{header}</tr><tr>{pair}</tr></thead><tbody>{rows}</tbody></table>' + counts + '</html>')
+        report = parse_release('2032', 'https://tc.canada.ca/example', doc.encode())
+        self.assertIsNone(report["rates"]["Nova Scotia"][-1])
+        self.assertEqual(report["counts"][2], 8)
+        with self.assertRaises(ValueError):
+            parse_release('2032', '', doc.replace('billion', 'million').encode())
 
-    def test_build_is_scoped_to_web_and_escapes_metadata(self):
-        (self.root / "private.txt").write_text("must not publish")
-        self.edit(title='<img src=x onerror="bad()">')
-        build(self.root)
-        page = (self.root / "dist/index.html").read_text()
-        self.assertIn('&lt;img', page)
-        self.assertNotIn('<img', page)
-        self.assertNotIn('{{', page)
-        self.assertIn('href="./style.css"', page)
-        self.assertFalse((self.root / "dist/private.txt").exists())
-        self.assertTrue((self.root / "dist/.nojekyll").exists())
-
-    def test_reporting_is_scoped_to_initialized_coolcode_tools(self):
-        for owner, slug, enabled in [
-            ("jsdyer", "coolcode-tool-template", False),
-            ("another-owner", "my-tool", False),
-            ("jsdyer", "my-tool", True),
-        ]:
-            with self.subTest(owner=owner, slug=slug):
-                self.edit(id=slug, url=f"/{slug}/", source=f"https://github.com/{owner}/{slug}")
-                build(self.root)
-                page = (self.root / "dist/index.html").read_text()
-                self.assertEqual('/assets/tool-metrics.js' in page, enabled)
-                self.assertEqual('data-coolcode-commitments' in page, enabled)
-                self.assertEqual('href="/about/#our-commitments"' in page, enabled)
-                self.assertEqual(f'https://coolcode.ca/report/?tool={slug}' in page, enabled)
-                self.assertNotIn("{{", page)
-
-    def test_common_pages_are_opt_in_and_preserve_root_search_title_and_stats(self):
-        self.edit(id="example", url="/example/", source="https://github.com/jsdyer/example")
-        build(self.root)
-        route = self.root / "dist/remove-duplicate-cities/index.html"
-        self.assertFalse(route.exists())
-        entry = self.root / "web/index.html"
-        entry.write_text(re.sub(r"<title>.*?</title>", "<title>Custom search title · CoolCode</title>",
-                                entry.read_text(), count=1, flags=re.S))
-        shutil.copytree(ROOT / "examples/common-pages", self.root / "common-pages")
-        build(self.root)
-        root = (self.root / "dist/index.html").read_text()
-        self.assertIn("<title>Custom search title · CoolCode</title>", root)
-        self.assertIn('href="./remove-duplicate-cities/"', root)
-        self.assertIn('rel="canonical" href="https://coolcode.ca/example/"', root)
-        page = route.read_text()
-        self.assertIn("<title>Remove duplicate cities from a list · CoolCode</title>", page)
-        self.assertIn('rel="canonical" href="https://coolcode.ca/example/remove-duplicate-cities/"', page)
-        self.assertIn('src="../app.mjs"', page)
-        self.assertIn('data-tool-id="example"', page)
-        self.assertEqual(page.count('data-coolcode-commitments'), 1)
-        self.assertIn('src="/assets/tool-metrics.js"', page)
-        self.assertIn("Vancouver\nHalifax\nCharlottetown</textarea>", page)
-
-    def test_rejects_invalid_common_page_paths_and_collisions(self):
-        directory = self.root / "common-pages"
-        directory.mkdir()
-        manifest = directory / "manifest.json"
-        for slug in ("../escape", "/absolute", "a/b", "x?name=1", ""):
-            with self.subTest(slug=slug):
-                manifest.write_text(json.dumps([{"slug": slug, "title": "T", "description": "D"}]))
-                with self.assertRaises(ValueError):
-                    build(self.root)
-        manifest.write_text('[{"slug":"data","title":"Data","description":"Some data"}]')
-        (self.root / "web/data").mkdir()
-        with self.assertRaisesRegex(ValueError, "collides"):
-            build(self.root)
-
-    def test_url_matches_tool_id(self):
-        self.edit(url="/different/")
-        with self.assertRaises(ValueError): metadata(self.root)
-
-    def test_requires_a_source_sentence_and_a_guide_note(self):
-        (self.root / "README.md").write_text("# A tool")
-        with self.assertRaisesRegex(ValueError, "README note"):
-            metadata(self.root)
-        self.edit(data_info={"mode": "local", "detail": ""})
-        with self.assertRaisesRegex(ValueError, "homepage card"):
-            metadata(self.root)
-
-    def test_browser_access_is_explicit(self):
-        self.edit(access="install")
-        with self.assertRaisesRegex(ValueError, "immediately usable"):
-            metadata(self.root)
-
-    def test_failed_build_keeps_existing_output(self):
-        build(self.root)
-        existing = (self.root / "dist/index.html").read_bytes()
-        self.edit(source="javascript:bad()")
-        with self.assertRaises(ValueError): build(self.root)
-        self.assertEqual((self.root / "dist/index.html").read_bytes(), existing)
-
-
-if __name__ == "__main__": unittest.main()
+    def test_static_pages_and_observations(self):
+        build()
+        dist = ROOT / 'dist'
+        years = json.loads((dist / 'data/years.json').read_text())
+        locs = [n.text for n in ET.parse(dist / 'sitemap.xml').findall('.//{*}loc')]
+        self.assertEqual(len(set(locs)), len(years[0]["rates"]) + 1)
+        page = (dist / 'places/new-brunswick/index.html').read_text()
+        for row in years:
+            self.assertIn(row["url"], page)
+        self.assertIn('../../?place=new-brunswick', page)
+        self.assertIn('per billion vehicle-kilometres', page)
+        self.assertIn('rel="canonical"', page)

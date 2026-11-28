@@ -1,7 +1,17 @@
-// Keep transformations separate from the DOM so they can be tested directly.
-export function cleanLines(text) {
-  if (typeof text !== 'string') throw new TypeError('Expected text');
-  const lines = text.split(/\r\n|\r|\n/).map(line => line.trim()).filter(Boolean);
-  const unique = [...new Set(lines)];
-  return { text: unique.join('\n'), count: unique.length, removed: lines.length - unique.length };
+export const metrics = [
+  ['fatalities-population', 'Fatalities per 100,000 residents'],
+  ['injuries-population', 'Injuries per 100,000 residents'],
+  ['fatalities-distance', 'Fatalities per billion vehicle-kilometres'],
+  ['injuries-distance', 'Injuries per billion vehicle-kilometres'],
+  ['fatalities-drivers', 'Fatalities per 100,000 licensed drivers'],
+  ['injuries-drivers', 'Injuries per 100,000 licensed drivers'],
+];
+export const slug = place => place.toLowerCase().replaceAll(' ', '-');
+export const rate = number => number == null ? 'Unavailable'
+  : number.toLocaleString('en-CA', {minimumFractionDigits:1, maximumFractionDigits:1});
+export function selectReport(reports, params) {
+  const report = reports.find(row => row.year === params.get('year')) || reports[0];
+  const place = Object.keys(report.rates).find(p => slug(p) === params.get('place')) || 'Canada';
+  const index = Math.max(0, metrics.findIndex(([key]) => params.get('measure') === key));
+  return {report, place, index};
 }

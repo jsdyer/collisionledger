@@ -1,73 +1,62 @@
-"""Exercise the built starter at a project subpath in Chromium."""
+"""Exercise filters and result pages at a project subpath at desktop and phone sizes."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
 from pathlib import Path
 import shutil
-import tempfile
-import sys
+from tempfile import TemporaryDirectory
 import threading
+
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-from build import build
 
-
-class QuietHandler(SimpleHTTPRequestHandler):
+class Handler(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
 
 def main():
-    screenshots = ROOT / "browser-checks"
+    root = Path(__file__).resolve().parents[1]
+    slug = json.loads((root / "tool.json").read_text())["id"]
+    screenshots = root / "browser-checks"
     screenshots.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory() as temporary:
-        shutil.copytree(ROOT / "dist", Path(temporary) / "example-tool")
-        example = Path(temporary) / "preset-fixture"
-        example.mkdir()
-        shutil.copytree(ROOT / "web", example / "web")
-        shutil.copytree(ROOT / "examples/common-pages", example / "common-pages")
-        for name in ("tool.json", "README.md"):
-            shutil.copyfile(ROOT / name, example / name)
-        build(example)
-        server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=temporary))
+    with TemporaryDirectory() as temp:
+        shutil.copytree(root / "dist", Path(temp) / slug)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=temp))
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}/{slug}/"
         try:
-            with sync_playwright() as p:
-                browser = p.chromium.launch()
-                page = browser.new_page(viewport={"width": 1280, "height": 1000})
+            with sync_playwright() as tool:
+                browser = tool.chromium.launch()
+                page = browser.new_page()
                 errors = []
-                page.on("pageerror", lambda error: errors.append(str(error)))
-                page.goto(f"http://127.0.0.1:{server.server_port}/example-tool/")
-                assert page.locator("#input").input_value() == "Halifax\nLangley\nHalifax\nVancouver"
-                assert page.locator("#output").input_value() == "Halifax\nLangley\nVancouver"
-                assert "1 duplicate removed" in page.locator("#status").inner_text()
-                page.locator("#input").fill('<img src=x onerror="alert(1)">\n<img src=x onerror="alert(1)">')
-                assert page.locator("#output").input_value() == '<img src=x onerror="alert(1)">'
-                assert page.locator("img").count() == 0
-                page.locator("#clear").click()
-                assert page.locator("#output").input_value() == ""
-                assert "Paste one item per line" in page.locator("#status").inner_text()
-                page.locator("#sample").click()
-                assert page.locator("#output").input_value() == "Halifax\nLangley\nVancouver"
-                page.screenshot(path=str(screenshots / "desktop.png"), full_page=True)
-                page.set_viewport_size({"width": 390, "height": 844})
-                page.goto(f"http://127.0.0.1:{server.server_port}/example-tool/")
-                assert page.locator("#input").bounding_box()["y"] < 844
-                assert page.locator("#output").input_value() == "Halifax\nLangley\nVancouver"
-                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-                page.screenshot(path=str(screenshots / "mobile.png"), full_page=True)
-                page.goto(f"http://127.0.0.1:{server.server_port}/preset-fixture/dist/remove-duplicate-cities/")
-                assert page.locator("#output").input_value() == "Vancouver\nHalifax\nCharlottetown"
-                page.locator("#input").fill("Surrey\nSurrey\nOttawa")
-                assert page.locator("#output").input_value() == "Surrey\nOttawa"
-                page.get_by_role("button", name="Restore example").click()
-                assert page.locator("#output").input_value() == "Vancouver\nHalifax\nCharlottetown"
+                page.on("pageerror", lambda exc: errors.append(str(exc)))
+                for name, width in [("desktop", 1200), ("mobile", 390)]:
+                    page.set_viewport_size(dict(width=width, height=850))
+                    page.goto(url)
+                    exercise(page, url)
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    page.screenshot(path=screenshots / f"{name}.png")
                 assert not errors, errors
                 browser.close()
-            print("Browser checks passed: project subpath, sample, clear, safe text and mobile layout")
         finally:
             server.shutdown()
+    print(f"Desktop and phone checks passed for {slug}")
+
+
+def exercise(page, url):
+    assert page.get_by_role("heading", name="Road casualties across Canada").is_visible()
+    page.get_by_label("Province or territory").select_option(value="new-brunswick")
+    page.get_by_label("Year", exact=True).select_option(value="2024")
+    assert "11.3" == page.locator("#amount").inner_text()
+    assert "estimated" in page.locator("#qualifier").inner_text()
+    page.get_by_label("Compare by").select_option(value="injuries-distance")
+    assert page.locator("#national").is_visible()
+    assert page.locator("#unit").inner_text() == "Injuries per billion vehicle-kilometres"
+    page.get_by_role("link",name="All measures for this place").click()
+    assert page.url.endswith("/places/new-brunswick/")
+    page.get_by_role("link",name="Compare New Brunswick with other places").click()
+    assert page.locator("#place").input_value() == "new-brunswick"
 
 
 if __name__ == "__main__":
