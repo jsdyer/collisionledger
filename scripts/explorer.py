@@ -4,7 +4,7 @@ import json
 from urllib.parse import urlencode
 
 INDEX = "https://tc.canada.ca/en/road-transportation/statistics-data"
-TERMS = "https://tc.canada.ca/en/terms-conditions"
+TERMS = "https://www.canada.ca/en/transparency/terms.html"
 UNITS = ["per 100,000 residents", "per billion vehicle-kilometres", "per 100,000 licensed drivers"]
 MEASURES = [(label.lower() + "-" + key, label, units, index * 2 + int(label == "Injuries"))
             for index, (key, units) in enumerate(zip(("population", "distance", "drivers"), UNITS))
