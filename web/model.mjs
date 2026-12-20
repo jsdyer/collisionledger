@@ -15,3 +15,9 @@ export function selectReport(reports, params) {
   const index = Math.max(0, metrics.findIndex(([key]) => params.get('measure') === key));
   return {report, place, index};
 }
+
+// Use a common zero baseline within each chart. Missing rates have no mark.
+export function barScale(values) {
+  const peak = Math.max(0, ...values.filter(Number.isFinite));
+  return value => Number.isFinite(value) ? (peak ? value / peak * 100 : 0) : null;
+}

@@ -10,6 +10,8 @@ Transport Canada publishes annual [Canadian Motor Vehicle Traffic Collision Stat
 
 Each year uses its own report, which preserves the version in which its geographic rates appeared. Later annual reports may revise earlier totals. Year-specific limitations appear on each result, including estimates in New Brunswick, preliminary Ontario and Alberta figures where indicated, and Manitoba reporting changes. The annual reports provide full definitions and Crown copyright information. This independently produced comparison links back to each source. Selections stay in the browser.
 
+Select a year in the chart to update the comparison, source link, reporting notes and shareable URL. The year chart and jurisdiction table each scale from zero to the largest available rate in that view. A dash in the chart means the rate is unavailable. Each place’s history links directly to its six measures.
+
 ## Expand or customize
 
 The collector discovers releases from the Transport Canada road statistics directory and continues checking archived source URLs that rotate off the directory. Edit the column mappings and place aliases in `scripts/refresh.py` if Transport Canada changes its report schema. New annual editions are discovered without changing the builder. Schema or download failure stops publication and preserves the prior edition.
